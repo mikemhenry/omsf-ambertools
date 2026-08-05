@@ -1,0 +1,13 @@
+.cache/
+build/
+dist/
+wheelhouse/
+*.egg-info/
+__pycache__/
+.pytest_cache/
+src/ambertools/_amberhome/bin/*
+!src/ambertools/_amberhome/bin/.gitkeep
+src/ambertools/_amberhome/dat/*
+!src/ambertools/_amberhome/dat/.gitkeep
+src/ambertools/_amberhome/licenses/*
+!src/ambertools/_amberhome/licenses/.gitkeep
