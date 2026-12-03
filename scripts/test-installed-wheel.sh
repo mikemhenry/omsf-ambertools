@@ -7,17 +7,20 @@ if [ "$#" -ne 1 ]; then
 fi
 
 WHEEL=$1
+PROJECT_ROOT=${PROJECT_ROOT:-$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)}
+PYTHON=${PYTHON:-python3}
 TEST_ROOT=$(mktemp -d '/tmp/ambertools wheel test.XXXXXX')
 trap 'rm -rf "$TEST_ROOT"' EXIT HUP INT TERM
 VENV=$TEST_ROOT/venv
 WORK=$TEST_ROOT/work
 mkdir -p "$WORK"
 
-/opt/python/cp312-cp312/bin/python -m venv "$VENV"
+"$PYTHON" -m venv "$VENV"
 "$VENV/bin/python" -m pip install --disable-pip-version-check --no-deps "$WHEEL" >/dev/null
 
 # The launcher must ignore an unrelated or broken parent AMBERHOME.
 export AMBERHOME=/definitely/not/the/wheel
+unset LD_LIBRARY_PATH DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH
 cd "$WORK"
 
 "$VENV/bin/antechamber" -h >/dev/null 2>&1 || {
@@ -34,7 +37,7 @@ cd "$WORK"
     fi
 }
 
-cp /project/tests/data/methane.mol2 .
+cp "$PROJECT_ROOT/tests/data/methane.mol2" .
 "$VENV/bin/antechamber" \
     -i methane.mol2 -fi mol2 \
     -o methane-bcc.mol2 -fo mol2 \

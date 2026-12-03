@@ -1,3 +1,55 @@
 [build-system]
-requires = ["setuptools>=77", "wheel>=0.45"]
+requires = ["setuptools==82.0.1"]
 build-backend = "setuptools.build_meta"
+
+
+[project]
+name = "omsf-ambertools"
+version = "26.0.0"
+description = "Unofficial redistribution of selected AmberTools command-line programs for Python environments"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "GPL-3.0-or-later AND LGPL-3.0-or-later AND BSD-3-Clause AND MIT"
+license-files = ["NOTICE.md"]
+classifiers = [
+    "Environment :: Console",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS :: MacOS X",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Chemistry",
+]
+
+[project.urls]
+Homepage = "https://ambermd.org/AmberTools.php"
+
+[project.scripts]
+antechamber = "ambertools._launcher:antechamber"
+sqm = "ambertools._launcher:sqm"
+am1bcc = "ambertools._launcher:am1bcc"
+atomtype = "ambertools._launcher:atomtype"
+bondtype = "ambertools._launcher:bondtype"
+parmchk2 = "ambertools._launcher:parmchk2"
+
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+include-package-data = false
+
+[tool.setuptools.packages.find]
+where = ["src"]
+namespaces = false
+
+[tool.setuptools.package-data]
+ambertools = [
+    "_amberhome/bin/*",
+    "_amberhome/dat/**/*",
+    "_amberhome/lib/**/*",
+    "_amberhome/licenses/**/*",
+]
+
+[tool.setuptools.cmdclass]
+bdist_wheel = "scripts.wheel_build.PlatformWheel"
+install = "scripts.wheel_build.PlatformInstall"
+
+[tool.setuptools.exclude-package-data]
+ambertools = ["**/.gitkeep"]

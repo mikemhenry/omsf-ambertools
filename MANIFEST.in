@@ -1,4 +1,0 @@
-include README.md
-include NOTICE.md
-recursive-include src/ambertools/_amberhome *
-recursive-include tests/data *

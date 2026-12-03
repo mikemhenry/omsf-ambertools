@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import argparse
-import os
+import platform
 import shutil
 import stat
 import subprocess
@@ -11,10 +11,13 @@ from pathlib import Path
 PROGRAMS = ("antechamber", "sqm", "am1bcc", "atomtype", "bondtype", "parmchk2")
 
 
-def is_elf_executable(path: Path) -> bool:
+def is_native_binary(path: Path) -> bool:
     try:
         with path.open("rb") as handle:
-            return handle.read(4) == b"\x7fELF"
+            magic = handle.read(4)
+            if platform.system() == "Darwin":
+                return magic in (b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf")
+            return magic == b"\x7fELF"
     except OSError:
         return False
 
@@ -36,10 +39,10 @@ def find_program(build_dir: Path, name: str) -> Path:
     candidates = [
         path
         for path in build_dir.rglob(name)
-        if path.is_file() and is_elf_executable(path)
+        if path.is_file() and is_native_binary(path)
     ]
     if not candidates:
-        raise RuntimeError(f"Could not find an ELF executable named {name!r} under {build_dir}")
+        raise RuntimeError(f"Could not find a native executable named {name!r} under {build_dir}")
     candidates.sort(key=lambda item: score_candidate(item, build_dir))
     selected = candidates[0]
     print(f"stage: {name}: {selected.relative_to(build_dir)}")
@@ -49,7 +52,7 @@ def find_program(build_dir: Path, name: str) -> Path:
 def copy_tree(source: Path, destination: Path) -> None:
     if not source.is_dir():
         raise RuntimeError(f"Required data directory is missing: {source}")
-    shutil.copytree(source, destination, dirs_exist_ok=True, symlinks=True)
+    shutil.copytree(source, destination, dirs_exist_ok=True, symlinks=False)
 
 
 def copy_first_existing(source_root: Path, relative_paths: tuple[str, ...], destination: Path) -> None:
@@ -73,18 +76,27 @@ def main() -> None:
     build = args.build.resolve()
     destination = args.destination.resolve()
 
-    if destination.exists():
-        shutil.rmtree(destination)
-    (destination / "bin").mkdir(parents=True)
-    (destination / "dat").mkdir(parents=True)
-    (destination / "licenses").mkdir(parents=True)
+    # Replace only runtime directories, not the tracked README/placeholders.
+    for folder in ("bin", "dat", "licenses", "lib"):
+        target_dir = destination / folder
+        placeholder = (target_dir / ".gitkeep").is_file()
+        if target_dir.exists():
+            shutil.rmtree(target_dir)
+        if folder != "lib" or placeholder:
+            target_dir.mkdir(parents=True)
+            if placeholder:
+                (target_dir / ".gitkeep").touch()
 
     for name in PROGRAMS:
         source_binary = find_program(build, name)
         target = destination / "bin" / name
         shutil.copy2(source_binary, target)
         target.chmod(target.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-        subprocess.run(["strip", "--strip-unneeded", str(target)], check=True)
+        if platform.system() == "Darwin":
+            # Apple Silicon requires a valid (ad hoc is sufficient) signature.
+            subprocess.run(["codesign", "--force", "--sign", "-", str(target)], check=True)
+        else:
+            subprocess.run(["strip", "--strip-unneeded", str(target)], check=True)
 
     copy_tree(source / "dat" / "antechamber", destination / "dat" / "antechamber")
 
@@ -116,7 +128,7 @@ def main() -> None:
 
     provenance = destination / "licenses" / "BUILD-PROVENANCE.txt"
     provenance.write_text(
-        "This payload was built from source by the ambertools PyPI packaging project.\n"
+        "This payload was built from source by the omsf-ambertools packaging project.\n"
         f"Source root during build: {source.name}\n"
         "Programs: " + ", ".join(PROGRAMS) + "\n",
         encoding="utf-8",

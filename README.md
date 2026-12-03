@@ -1,96 +1,124 @@
-# ambertools Linux x86-64 wheel prototype
+# omsf-ambertools: AmberTools 26 wheels
 
-This repository builds six AmberTools programs from source and packages them in
-a relocatable `py3-none-manylinux_2_28_x86_64` wheel:
+Unofficial, one-off redistribution of six AmberTools 26 command-line programs:
+`antechamber`, `sqm`, `am1bcc`, `atomtype`, `bondtype`, and `parmchk2`.
+The distribution name is `omsf-ambertools`; the Python import remains
+`ambertools` and the six CLI names are unchanged.
+This is not a full AmberTools distribution and there is no commitment to future
+updates or support. The private `_amberhome` contains the executables, required
+GAFF/GAFF2 and Antechamber data, license and build provenance. The launchers set
+`AMBERHOME` and prepend the private `bin` to `PATH` before executing a program.
 
-- `antechamber`
-- `sqm`
-- `am1bcc`
-- `atomtype`
-- `bondtype`
-- `parmchk2`
+## Native build targets
 
-The private Amber installation is stored inside the Python package. Generated
-console scripts set `AMBERHOME`, prepend its private `bin` directory to `PATH`,
-and replace themselves with the requested executable.
+| Target | GitHub runner | Wheel tag |
+| --- | --- | --- |
+| Linux x86-64 | `ubuntu-24.04` | `manylinux_2_28_x86_64` |
+| Linux AArch64 | `ubuntu-24.04-arm` | `manylinux_2_28_aarch64` |
+| Apple Silicon | `macos-15` | `macosx_15_0_arm64` |
 
-## Build
+All use `py3-none` (Python >=3.9, no CPython extension ABI). The macOS 15
+minimum is deliberately conservative for the first CI iteration; older macOS
+versions are not claimed supported. Linux x86-64 was validated using the
+previous packaging implementation; the new pipeline and the two ARM targets
+require native CI validation before publishing.
 
-Docker is the only host build dependency. From fish:
+## Build locally
+
+On native Linux, Docker is the only host build dependency. From fish:
 
 ```fish
-./scripts/build-linux-x86_64.fish
+./scripts/build-linux.sh
 ```
 
-The wheel is written to `wheelhouse/`. The verified source archive is cached under `.cache/ambertools/`.
+The wrapper chooses the native manylinux 2.28 image. It keeps the existing
+local SHA-256-verified source download cache (`.cache/ambertools/`); no cache is
+persisted across GitHub Actions runs. The old
+`./scripts/build-linux-x86_64.fish` command is a compatibility alias.
 
-The default source is the AmberTools 26 RC7 archive supplied by David A. Case:
+On native Apple Silicon, provision GCC/GFortran 14, bison, flex, m4 and a Python
+3.12 environment, then (from fish):
+
+```fish
+brew install gcc@14 bison flex m4
+set -lx PATH (brew --prefix gcc@14)/bin (brew --prefix bison)/bin (brew --prefix flex)/bin (brew --prefix m4)/bin $PATH
+python3 -m venv .venv
+.venv/bin/python -m pip install 'cmake==3.31.6' 'ninja==1.11.1.4' 'build==1.3.0' 'setuptools==82.0.1'
+set -lx PATH (pwd)/.venv/bin $PATH
+set -lx PYTHON (pwd)/.venv/bin/python
+./scripts/build-macos.sh
+```
+
+The validated wheel is copied into `wheelhouse/` only after auditing and the
+installed-wheel smoke test pass. Native compilation uses CMake/Ninja and builds
+only the six named targets; MPI, CUDA, OpenMP, GUI, Python and test installation
+are disabled. `STATIC=TRUE` builds Amber libraries statically. On Linux we also
+request static compiler runtimes and require only glibc system dependencies.
+On macOS the initial build likewise requests static non-system dependencies;
+if a Homebrew dylib remains, the audit fails rather than shipping a broken
+wheel. Do not loosen that audit without implementing library relocation and
+recursive dependency auditing.
+
+The source is the AmberTools 26 release archive (named `rc7` upstream):
 
 ```text
 https://ambermd.org/downloads/ambertools26_rc7.tar.bz2
 sha256 5d46eef3c2bb7d5bf9e8c0c38add34406ea67e3f0e4097ac9d11d8a544538c9c
 ```
 
-Override the source or package version from fish:
+The scripts accept `AMBERTOOLS_SOURCE_URL` and `AMBERTOOLS_SOURCE_SHA256` for
+local experiments. Never publish a different source under this version. The
+package version is now declared only in `pyproject.toml`; there is no version
+environment override, no `setup.py`, and no `MANIFEST.in`. Setuptools loads
+small custom commands from `scripts/wheel_build.py` to verify staging and set
+the platform wheel tag and install scheme. A direct wheel build requires an
+explicit native `AMBERTOOLS_WHEEL_PLATFORM` and a staged payload; use the build
+scripts for the full audit/test pipeline. This is a wheel-only release, not a
+pip-buildable AmberTools source distribution.
+
+## CI and release
+
+`.github/workflows/build-wheels.yml` builds all three platforms independently
+on manual dispatch. Failed jobs can be rerun. Logs are uploaded even on build
+failure, and wheels only after the audit and installed-wheel test pass. There
+are no compiler caches, scheduled builds, custom images, or upstream update
+bots. Build logs include actual compiler invocations, and each wheel records
+the source URL/hash, compiler versions, native build environment and CI commit.
+
+Manual dispatch builds without publishing. A push of `v26.0.0` publishes
+to TestPyPI only, after all three native build jobs succeed. Before pushing
+the release tag:
+
+- Review `NOTICE.md`, the complete license inventory and corresponding-source
+  availability for the exact linked components. Confirm public redistribution
+  obligations have been satisfied; the copied upstream license alone is not
+  proof of that.
+- Verify all three native builds and exercise representative nontrivial
+  molecules, charge/parameter output, and Linux baseline compatibility in
+  clean runtime environments. A methane smoke test is not full validation.
+- Review/pin GitHub Actions references to full commit SHAs and retain the
+  release build logs and checksums permanently (Actions artifacts expire).
+- Configure a [TestPyPI Trusted Publisher](https://test.pypi.org/manage/account/publishing/)
+  for project `omsf-ambertools`, the actual repository, workflow
+  `build-wheels.yml` and environment `testpypi`. Use environment/tag
+  protections and approval if available. Then create and push `v26.0.0`.
+  The publish job downloads exactly the three tested wheels from that run
+  and uses OIDC and TestPyPI publish attestations; no API token is stored.
+  Publish attestations identify the publishing workflow; they are not full
+  build reproducibility proofs. Production PyPI publishing is not configured.
+
+## Tests
+
+Run Python launcher/unit tests from the source tree with pytest installed:
 
 ```fish
-set -lx AMBERTOOLS_SOURCE_URL https://example.invalid/ambertools.tar.bz2
-set -lx AMBERTOOLS_SOURCE_SHA256 expected_sha256
-set -lx AMBERTOOLS_PACKAGE_VERSION 26.0.0
-./scripts/build-linux-x86_64.fish
+env PYTHONPATH=src python -m pytest -q
 ```
 
-## Build boundary
-
-The build runs in `quay.io/pypa/manylinux_2_28_x86_64`. CMake and Ninja are
-installed only as build tools. AmberTools is configured without MPI, CUDA,
-OpenMP, the GUI, tests, or Miniconda. Only the six named CMake targets are
-built.
-
-GCC, C++, and Fortran runtimes are requested statically with:
-
-```text
--static-libgcc -static-libstdc++ -static-libgfortran
-```
-
-The executables continue to use the manylinux glibc contract. The audit rejects:
-
-- a non-x86-64 ELF payload;
-- a GLIBC requirement newer than 2.28;
-- an absolute RPATH or RUNPATH;
-- any `DT_NEEDED` library outside a small system-library allowlist;
-- unresolved `ldd` dependencies.
-
-## Runtime data
-
-The initial runtime closure includes:
-
-- `dat/antechamber/`
-- `dat/leap/parm/gaff.dat`
-- `dat/leap/parm/gaff2.dat`
-- the upstream AmberTools license
-
-The installed-wheel test runs a methane MOL2 through AM1-BCC and then through
-`parmchk2`, from a path containing spaces and with an intentionally incorrect
-parent `AMBERHOME`.
-
-## Expected first-build adjustments
-
-This is intentionally an initial implementation. The two most likely upstream
-integration changes are:
-
-1. AmberTools 26 may use different CMake target names. The build saves and
-   validates `cmake --build --target help` before compiling.
-2. The source archive may place GAFF data under a slightly different root. The
-   staging script currently handles both root-level and `AmberTools/` layouts.
-
-If CMake links an additional library, do not immediately add it to the allowlist.
-First determine whether the feature can be disabled or the dependency can be
-linked statically. Treat the audit failure as the intended design review point.
-
-## What has been validated here
-
-The Python launcher, payload validation, wheel tagging, staging logic, and audit
-scripts are testable independently. A complete AmberTools compilation requires
-Docker plus access to the upstream source URL; the generated workflow performs
-that build and end-to-end test on GitHub Actions.
+The native build runs `scripts/test-installed-wheel.sh` in a fresh venv whose
+path contains spaces, with an intentionally invalid parent `AMBERHOME` and
+library-path overrides cleared. It runs Antechamber AM1-BCC on methane and
+`parmchk2`, and checks the output files and private data. Archive validation
+also verifies the exact wheel tag, platlib metadata, contents, and executable
+permissions. ELF/GLIBC and Mach-O audits catch dependency and architecture
+errors, but do not prove every instruction or OS API is baseline-compatible.

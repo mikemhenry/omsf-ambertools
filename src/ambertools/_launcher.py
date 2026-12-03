@@ -40,15 +40,15 @@ def child_environment(
 
     # Normally empty: the Linux build rejects non-system DT_NEEDED entries.
     # Keeping this permits a deliberately vendored library in a future revision.
-    if (home / "lib").is_dir():
+    if sys.platform == "linux" and (home / "lib").is_dir():
         env["LD_LIBRARY_PATH"] = private_lib + os.pathsep + env.get("LD_LIBRARY_PATH", "")
 
     return env
 
 
 def run(command: str) -> NoReturn:
-    if sys.platform != "linux":
-        raise RuntimeError("This ambertools wheel supports Linux only")
+    if sys.platform not in {"linux", "darwin"}:
+        raise RuntimeError("This ambertools wheel supports Linux and macOS only")
 
     executable = command_path(command)
     argv = [command, *sys.argv[1:]]

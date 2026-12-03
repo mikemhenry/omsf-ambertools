@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs inside quay.io/pypa/manylinux_2_28_x86_64.
+# Runs inside the native manylinux_2_28 image.
 set -eu
 
 PROJECT_ROOT=${PROJECT_ROOT:-/project}
@@ -14,17 +14,24 @@ CACHED_SOURCE=$CACHE_ROOT/ambertools-$SOURCE_SHA256.tar.bz2
 SOURCE_EXTRACT=$WORK_ROOT/source/extracted
 BUILD_DIR=$WORK_ROOT/build
 PAYLOAD=$PROJECT_ROOT/src/ambertools/_amberhome
+case $(uname -m) in
+    x86_64) ARCH=x86_64 ;;
+    aarch64) ARCH=aarch64 ;;
+    *) echo 'Unsupported manylinux architecture' >&2; exit 1 ;;
+esac
+export AMBERTOOLS_WHEEL_PLATFORM=manylinux_2_28_$ARCH
+export PROJECT_ROOT PYTHON
 
 rm -rf "$WORK_ROOT"
 mkdir -p "$WORK_ROOT/source" "$SOURCE_EXTRACT" "$BUILD_DIR" "$WHEELHOUSE" "$CACHE_ROOT"
 
 # Build utilities only. The final executables must not depend on these packages.
-dnf -y install bison flex patch perl file findutils diffutils which tar bzip2 curl >/dev/null
+dnf -y install bison flex patch perl file findutils diffutils which tar bzip2 curl bzip2-devel zlib-devel >/dev/null
 dnf clean all >/dev/null
 
-"$PYTHON" -m pip install --disable-pip-version-check --no-cache-dir \
+"$PYTHON" -m pip install --disable-pip-version-check --no-cache-dir --root-user-action=ignore \
     "cmake==3.31.6" "ninja==1.11.1.4" "build==1.3.0" \
-    "setuptools>=77" "wheel>=0.45" "auditwheel>=6.4" >/dev/null
+    "setuptools==82.0.1" "auditwheel>=6.5.1,<7" >/dev/null
 export PATH="$(dirname "$PYTHON"):$PATH"
 
 for tool in gcc g++ gfortran strip readelf; do
@@ -38,7 +45,7 @@ if [ -f "$CACHED_SOURCE" ] && echo "$SOURCE_SHA256  $CACHED_SOURCE" | sha256sum 
     cp "$CACHED_SOURCE" "$SOURCE_ARCHIVE"
 else
     rm -f "$CACHED_SOURCE.tmp"
-    curl --fail --location --retry 5 --retry-all-errors --output "$CACHED_SOURCE.tmp" "$SOURCE_URL"
+    curl --fail --location --retry 5 --output "$CACHED_SOURCE.tmp" "$SOURCE_URL"
     echo "$SOURCE_SHA256  $CACHED_SOURCE.tmp" | sha256sum --check --strict
     mv "$CACHED_SOURCE.tmp" "$CACHED_SOURCE"
     cp "$CACHED_SOURCE" "$SOURCE_ARCHIVE"
@@ -57,8 +64,15 @@ printf 'AmberTools source root: %s\n' "$SOURCE_ROOT"
 COMMON_RELEASE_FLAGS='-O2 -DNDEBUG -fno-plt -fno-semantic-interposition'
 LINK_FLAGS='-static-libgcc -static-libstdc++ -static-libgfortran -Wl,--as-needed -Wl,--build-id=sha1'
 
+gcc -Q -O3 -mtune=native --help=target > "$WORK_ROOT/gcc-target.txt"
+grep -E -- '^[[:space:]]+-(march|mtune|mcpu)=' "$WORK_ROOT/gcc-target.txt" || true
+if [ "$ARCH" = x86_64 ]; then
+    grep -Eq '^[[:space:]]+-march=[[:space:]]+x86-64[[:space:]]*$' "$WORK_ROOT/gcc-target.txt"
+fi
+
 cmake -S "$SOURCE_ROOT" -B "$BUILD_DIR" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
     -DCMAKE_C_COMPILER=gcc \
     -DCMAKE_CXX_COMPILER=g++ \
     -DCMAKE_Fortran_COMPILER=gfortran \
@@ -73,8 +87,15 @@ cmake -S "$SOURCE_ROOT" -B "$BUILD_DIR" -G Ninja \
     -DBUILD_GUI=FALSE \
     -DINSTALL_TESTS=FALSE \
     -DDOWNLOAD_MINICONDA=FALSE \
+    -DSTATIC=TRUE \
     -DCHECK_UPDATES=FALSE \
+    -DBUILD_PYTHON=FALSE \
     -DTRUST_SYSTEM_LIBS=FALSE
+
+if ! grep -Eq '^STATIC:BOOL=(TRUE|ON|1)$' "$BUILD_DIR/CMakeCache.txt"; then
+    echo "ERROR: Amber STATIC was not enabled" >&2
+    exit 1
+fi
 
 cmake --build "$BUILD_DIR" --target help > "$WORK_ROOT/cmake-targets.txt"
 for target in antechamber sqm am1bcc atomtype bondtype parmchk2; do
@@ -85,7 +106,7 @@ for target in antechamber sqm am1bcc atomtype bondtype parmchk2; do
     fi
 done
 
-cmake --build "$BUILD_DIR" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}" --target \
+cmake --build "$BUILD_DIR" --verbose --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}" --target \
     antechamber sqm am1bcc atomtype bondtype parmchk2
 
 "$PYTHON" "$PROJECT_ROOT/scripts/stage_payload.py" \
@@ -96,25 +117,14 @@ cmake --build "$BUILD_DIR" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}" 
 {
     printf 'Source URL: %s\n' "$SOURCE_URL"
     printf 'Source SHA-256: %s\n' "$SOURCE_SHA256"
-    printf 'Build image: manylinux_2_28_x86_64\n'
+    printf 'Build image: %s\n' "${AMBERTOOLS_BUILD_IMAGE:-manylinux_2_28_$ARCH}"
+    printf 'Wheel platform: %s\n' "$AMBERTOOLS_WHEEL_PLATFORM"
+    printf 'Git commit: %s\n' "${GITHUB_SHA:-local}"
+    printf 'GitHub Actions run: %s/%s\n' "${GITHUB_RUN_ID:-local}" "${GITHUB_RUN_ATTEMPT:-local}"
+    cat "$WORK_ROOT/gcc-target.txt"
     gcc --version | head -n 1
     gfortran --version | head -n 1
     cmake --version | head -n 1
 } >> "$PAYLOAD/licenses/BUILD-PROVENANCE.txt"
 
-"$PYTHON" "$PROJECT_ROOT/scripts/audit_payload.py" "$PAYLOAD"
-
-cd "$PROJECT_ROOT"
-rm -rf build dist src/ambertools.egg-info
-AMBERTOOLS_WHEEL_PLATFORM=manylinux_2_28_x86_64 \
-    "$PYTHON" -m build --wheel --no-isolation --outdir "$WHEELHOUSE"
-
-WHEEL=$(find "$WHEELHOUSE" -maxdepth 1 -type f -name 'ambertools-*-manylinux_2_28_x86_64.whl' | sort | tail -n 1)
-if [ -z "$WHEEL" ]; then
-    echo "The expected manylinux wheel was not produced" >&2
-    exit 1
-fi
-
-"$PYTHON" -m auditwheel show "$WHEEL"
-"$PROJECT_ROOT/scripts/test-installed-wheel.sh" "$WHEEL"
-printf 'Built wheel: %s\n' "$WHEEL"
+sh "$PROJECT_ROOT/scripts/package-wheel.sh" "$WHEELHOUSE"

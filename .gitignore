@@ -11,3 +11,8 @@ src/ambertools/_amberhome/dat/*
 !src/ambertools/_amberhome/dat/.gitkeep
 src/ambertools/_amberhome/licenses/*
 !src/ambertools/_amberhome/licenses/.gitkeep
+
+logs/
+src/ambertools/_amberhome/lib/
+
+.venv/
