@@ -1,0 +1,116 @@
+name: Build AmberTools wheels
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v26.0.0'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-64
+            runner: ubuntu-24.04
+            platform: manylinux_2_28_x86_64
+            script: scripts/build-linux.sh
+          - target: linux-aarch64
+            runner: ubuntu-24.04-arm
+            platform: manylinux_2_28_aarch64
+            script: scripts/build-linux.sh
+          - target: osx-arm64
+            runner: macos-15
+            platform: macosx_15_0_arm64
+            script: scripts/build-macos.sh
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Set up Python for macOS
+        if: matrix.target == 'osx-arm64'
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install macOS build tools
+        if: matrix.target == 'osx-arm64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew install bison flex m4
+          for tool in bison flex m4; do
+            echo "$(brew --prefix "$tool")/bin" >> "$GITHUB_PATH"
+          done
+          command -v gcc-14
+          command -v g++-14
+          command -v gfortran-14
+          python -m pip install --disable-pip-version-check \
+            'cmake==3.31.6' 'ninja==1.11.1.4' 'build==1.3.0' 'setuptools==82.0.1'
+          echo "PYTHON=$(command -v python)" >> "$GITHUB_ENV"
+      - name: Build, audit and test wheel
+        shell: bash
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '15.0'
+          BUILD_SCRIPT: ${{ matrix.script }}
+          TARGET: ${{ matrix.target }}
+          WHEEL_PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          mkdir -p logs wheelhouse
+          sh "$BUILD_SCRIPT" 2>&1 | tee "logs/$TARGET.log"
+          test -f "wheelhouse/omsf_ambertools-26.0.0-py3-none-$WHEEL_PLATFORM.whl"
+      - name: Upload build log (including failures)
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: log-${{ matrix.target }}
+          path: logs/
+          if-no-files-found: ignore
+          overwrite: true
+      - name: Upload validated wheel
+        uses: actions/upload-artifact@v5
+        with:
+          name: wheel-${{ matrix.target }}
+          path: wheelhouse/omsf_ambertools-26.0.0-py3-none-${{ matrix.platform }}.whl
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    name: Publish to TestPyPI
+    needs: build
+    # Manual builds never publish; release tags publish only to TestPyPI.
+    if: github.event_name == 'push' && github.ref == 'refs/tags/v26.0.0'
+    runs-on: ubuntu-24.04
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/project/omsf-ambertools/
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          pattern: wheel-*
+          path: dist/
+          merge-multiple: true
+      - name: Require exactly the three validated wheels
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(find dist -maxdepth 1 -type f | wc -l)" -eq 3
+          for platform in manylinux_2_28_x86_64 manylinux_2_28_aarch64 macosx_15_0_arm64; do
+            test -f "dist/omsf_ambertools-26.0.0-py3-none-$platform.whl"
+          done
+          sha256sum dist/*.whl
+      - name: Trusted Publishing with TestPyPI attestations
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          attestations: true
