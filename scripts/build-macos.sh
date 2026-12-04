@@ -24,6 +24,13 @@ BUILD_DIR=$WORK_ROOT/build
 CC=$(command -v gcc-14)
 CXX=$(command -v g++-14)
 FC=$(command -v gfortran-14)
+# Fail before downloading the source if the static quadmath runtime is absent.
+QUADMATH_ARCHIVE=$("$FC" -print-file-name=libquadmath.a)
+if [ "$QUADMATH_ARCHIVE" = libquadmath.a ] || [ ! -f "$QUADMATH_ARCHIVE" ]; then
+    echo "Missing static libquadmath archive: $QUADMATH_ARCHIVE" >&2
+    exit 1
+fi
+printf 'Static quadmath archive: %s\n' "$QUADMATH_ARCHIVE"
 SDK=$(xcrun --sdk macosx --show-sdk-path)
 for tool in bison flex m4 cmake ninja; do
     command -v "$tool" >/dev/null || { echo "Missing build tool: $tool" >&2; exit 1; }
@@ -40,7 +47,9 @@ if [ ! -f "$SOURCE_ROOT/CMakeLists.txt" ] ||
     exit 1
 fi
 printf 'AmberTools source root: %s\n' "$SOURCE_ROOT"
-LINK_FLAGS="-mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET -static-libgcc -static-libstdc++ -static-libgfortran"
+# GCC adds its own runtime search paths independently of CMake's RPATH settings.
+# Keep the non-system runtimes static and suppress the GCC default runpaths.
+LINK_FLAGS="-mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET -static-libgcc -static-libstdc++ -static-libgfortran -static-libquadmath -nodefaultrpaths"
 # Match the known Linux options where applicable; Darwin-specific flags differ.
 # Amber 26 TargetArch.cmake rejects explicit arm64 in its legacy Apple
 # architecture list. This is a native arm64 build: let the compiler probe
