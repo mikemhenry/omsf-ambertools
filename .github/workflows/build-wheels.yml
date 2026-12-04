@@ -21,73 +21,43 @@ jobs:
           - target: linux-64
             runner: ubuntu-24.04
             platform: manylinux_2_28_x86_64
-            script: scripts/build-linux.sh
           - target: linux-aarch64
             runner: ubuntu-24.04-arm
             platform: manylinux_2_28_aarch64
-            script: scripts/build-linux.sh
           - target: osx-arm64
             runner: macos-15
             platform: macosx_15_0_arm64
-            script: scripts/build-macos.sh
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Set up Python for macOS
-        if: matrix.target == 'osx-arm64'
-        uses: actions/setup-python@v6
+      - uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
         with:
-          python-version: '3.12'
-      - name: Install macOS build tools
-        if: matrix.target == 'osx-arm64'
-        shell: bash
-        run: |
-          set -euo pipefail
-          brew install bison flex m4
-          for tool in bison flex m4; do
-            echo "$(brew --prefix "$tool")/bin" >> "$GITHUB_PATH"
-          done
-          command -v gcc-14
-          command -v g++-14
-          command -v gfortran-14
-          python -m pip install --disable-pip-version-check \
-            'cmake==3.31.6' 'ninja==1.11.1.4' 'build==1.3.0' 'setuptools==82.0.1'
-          echo "PYTHON=$(command -v python)" >> "$GITHUB_ENV"
+          pixi-version: v0.78.0
+          manifest-path: pyproject.toml
+          run-install: false
+          cache: false
+      - name: Unit tests
+        run: pixi run --locked unit
       - name: Build, audit and test wheel
         shell: bash
         env:
           MACOSX_DEPLOYMENT_TARGET: '15.0'
-          BUILD_SCRIPT: ${{ matrix.script }}
           TARGET: ${{ matrix.target }}
           WHEEL_PLATFORM: ${{ matrix.platform }}
         run: |
           set -euo pipefail
           mkdir -p logs wheelhouse
-          sh "$BUILD_SCRIPT" 2>&1 | tee "logs/$TARGET.log"
+          pixi run --locked build 2>&1 | tee "logs/$TARGET.log"
           test -f "wheelhouse/omsf_ambertools-26.0.0-py3-none-$WHEEL_PLATFORM.whl"
-      - name: Create OpenFF integration environment
-        uses: mamba-org/setup-micromamba@v3
-        with:
-          environment-file: tests/integration/environment.yml
-          init-shell: none
-          cache-downloads: false
-          cache-environment: false
-          post-cleanup: all
       - name: Test installed wheel through OpenFF
-        shell: micromamba-shell {0}
+        shell: bash
         env:
           TARGET: ${{ matrix.target }}
-          WHEEL_PLATFORM: ${{ matrix.platform }}
+          MACOSX_DEPLOYMENT_TARGET: '15.0'
         run: |
           set -euo pipefail
-          unset PYTHONPATH AMBERHOME LD_LIBRARY_PATH LD_PRELOAD
-          unset DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH DYLD_INSERT_LIBRARIES
-          {
-            python -I -m pip install --disable-pip-version-check --no-index --no-deps \
-              "wheelhouse/omsf_ambertools-26.0.0-py3-none-$WHEEL_PLATFORM.whl"
-            python -I -u tests/integration/openff_smoke.py
-          } 2>&1 | tee "logs/openff-$TARGET.log"
+          pixi run --locked -e openff test 2>&1 | tee "logs/openff-$TARGET.log"
       - name: Upload build log (including failures)
         if: always()
         uses: actions/upload-artifact@v5

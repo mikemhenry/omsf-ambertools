@@ -18,7 +18,7 @@ PROGRAMS = ("antechamber", "sqm", "am1bcc", "atomtype", "bondtype", "parmchk2")
 def check_installation():
     prefix = Path(sys.prefix).resolve()
     records = list((prefix / "conda-meta").glob("*.json"))
-    assert records, f"Expected a conda/micromamba environment: {prefix}"
+    assert records, f"Expected a conda-compatible Pixi environment: {prefix}"
     names = {json.loads(record.read_text())["name"] for record in records}
     assert not any(name == "ambertools" or name.startswith("ambertools-") for name in names), names
 

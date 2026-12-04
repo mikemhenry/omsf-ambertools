@@ -1,9 +1,0 @@
-name: openff-test
-channels:
-  - conda-forge
-  - nodefaults
-dependencies:
-  - python=3.12
-  # Includes RDKit and NumPy, but does not install conda-forge AmberTools.
-  - openff-toolkit-base=0.19.0
-  - pip

@@ -17,44 +17,47 @@ GAFF/GAFF2 and Antechamber data, license and build provenance. The launchers set
 | Linux AArch64 | `ubuntu-24.04-arm` | `manylinux_2_28_aarch64` |
 | Apple Silicon | `macos-15` | `macosx_15_0_arm64` |
 
-All use `py3-none` (Python >=3.9, no CPython extension ABI). The macOS 15
-minimum is deliberately conservative for the first CI iteration; older macOS
-versions are not claimed supported. Linux x86-64 was validated using the
-previous packaging implementation; the new pipeline and the two ARM targets
-require native CI validation before publishing.
+All use `py3-none` (Python >=3.9, no CPython extension ABI). All three native
+targets have passed the build, audit, and OpenFF tests using Python 3.12.
+Other supported Python versions and the oldest supported operating systems
+have not been independently tested. The macOS 15 baseline remains conservative.
 
 ## Build locally
 
-On native Linux, Docker is the only host build dependency. From fish:
+Install [Pixi](https://pixi.sh/) (the CI workflow uses version 0.78.0).
+On native Linux, install Docker and ensure your user can run it.
+On native Apple Silicon, install the Xcode Command Line Tools
+(`xcode-select --install`) and Homebrew GCC 14 (`brew install gcc@14`).
+
+Then, from a fresh clone:
 
 ```fish
-./scripts/build-linux.sh
+git clone https://github.com/mikemhenry/omsf-ambertools.git
+cd omsf-ambertools
+pixi run --locked build
+pixi run --locked -e openff test
 ```
 
-The wrapper chooses the native manylinux 2.28 image. It keeps the existing
-local SHA-256-verified source download cache (`.cache/ambertools/`); no cache is
-persisted across GitHub Actions runs. The old
-`./scripts/build-linux-x86_64.fish` command is a compatibility alias.
+The same commands are used on Linux and macOS in CI. Pixi chooses the native
+build task and installs the locked host tools. On Linux, the build still runs
+inside the native manylinux 2.28 Docker image; using a host Conda compiler
+instead would not guarantee the same glibc baseline. The wrapper retains the
+SHA-256-verified local source download cache (`.cache/ambertools/`). On macOS,
+Pixi provides the Python/build tools, bison, flex and m4, while the compiler
+and SDK come from Homebrew and Xcode. The `openff` environment is separate
+from the build environment and does not install conda-forge AmberTools.
 
-On native Apple Silicon, provision GCC/GFortran 14, bison, flex, m4 and a Python
-3.12 environment, then (from fish):
-
-```fish
-brew install gcc@14 bison flex m4
-set -lx PATH (brew --prefix gcc@14)/bin (brew --prefix bison)/bin (brew --prefix flex)/bin (brew --prefix m4)/bin $PATH
-python3 -m venv .venv
-.venv/bin/python -m pip install 'cmake==3.31.6' 'ninja==1.11.1.4' 'build==1.3.0' 'setuptools==82.0.1'
-set -lx PATH (pwd)/.venv/bin $PATH
-set -lx PYTHON (pwd)/.venv/bin/python
-./scripts/build-macos.sh
-```
+`pixi.lock` pins the two Pixi environments on all three platforms. It does
+not pin the manylinux image, Homebrew GCC build, or Xcode SDK; those are
+recorded separately in the build provenance. No Pixi or compiler cache is
+persisted across GitHub Actions runs.
 
 The validated wheel is copied into `wheelhouse/` only after auditing and the
 installed-wheel smoke test pass. Native compilation uses CMake/Ninja and builds
 only the six named targets; MPI, CUDA, OpenMP, GUI, Python and test installation
 are disabled. `STATIC=TRUE` builds Amber libraries statically. On Linux we also
 request static compiler runtimes and require only glibc system dependencies.
-On macOS the initial build likewise requests static non-system dependencies;
+On macOS the build likewise requests static non-system dependencies;
 if a Homebrew dylib remains, the audit fails rather than shipping a broken
 wheel. Do not loosen that audit without implementing library relocation and
 recursive dependency auditing.
@@ -109,10 +112,10 @@ the release tag:
 
 ## Tests
 
-Run Python launcher/unit tests from the source tree with pytest installed:
+Run Python launcher/unit tests from the source tree:
 
 ```fish
-env PYTHONPATH=src python -m pytest -q
+pixi run --locked unit
 ```
 
 The native build runs `scripts/test-installed-wheel.sh` in a fresh venv whose
@@ -125,10 +128,11 @@ errors, but do not prove every instruction or OS API is baseline-compatible.
 
 ### OpenFF integration test
 
-Each CI matrix job also creates a fresh micromamba environment on the native
-runner (outside manylinux Docker on Linux) using
-`tests/integration/environment.yml`. It installs only the built wheel with
-pip, without fetching dependencies from PyPI. `openff-toolkit-base` supplies
+Each CI matrix job also runs the locked Pixi `openff` environment on the native
+runner (outside manylinux Docker on Linux). The test task installs the exact
+native wheel for the declared project version using pip, without fetching
+dependencies from PyPI. It force-reinstalls the wheel so local repeated tests
+cannot accidentally exercise an older build of the same version. `openff-toolkit-base` supplies
 RDKit and the Toolkit without conda-forge AmberTools. The test checks package
 ownership and PATH resolution for the six CLI launchers, then exercises
 OpenFF's explicit AmberTools wrapper for AM1-BCC charges (ethanol and
@@ -138,12 +142,12 @@ broad sanity checks, not reference-result comparisons. The original methane
 and parmchk2 test is retained. CI uploads the integration log even on failure,
 and only uploads wheels after this test passes.
 
-To run the same test on a local native machine with micromamba (from fish,
-assuming exactly one matching wheel in `wheelhouse/`):
+To run the same test locally after building the wheel:
 
 ```fish
-micromamba create -y -f tests/integration/environment.yml
-set wheel (path resolve wheelhouse/omsf_ambertools-26.0.0-py3-none-*.whl)
-micromamba run -n openff-test python -I -m pip install --no-index --no-deps "$wheel"
-micromamba run -n openff-test env -u AMBERHOME -u PYTHONPATH -u LD_LIBRARY_PATH -u LD_PRELOAD -u DYLD_LIBRARY_PATH -u DYLD_FALLBACK_LIBRARY_PATH -u DYLD_INSERT_LIBRARIES python -I -u tests/integration/openff_smoke.py
+pixi run --locked -e openff test
 ```
+
+For a local experimental macOS deployment target, use the same
+`MACOSX_DEPLOYMENT_TARGET` value for both commands. The CI/release target is
+unchanged at 15.0.
