@@ -80,9 +80,9 @@ pip-buildable AmberTools source distribution.
 
 `.github/workflows/build-wheels.yml` builds all three platforms independently
 on manual dispatch. Failed jobs can be rerun. Logs are uploaded even on build
-failure, and wheels only after the audit and installed-wheel test pass. There
-are no compiler caches, scheduled builds, custom images, or upstream update
-bots. Build logs include actual compiler invocations, and each wheel records
+failure, and wheels only after the audit, installed-wheel smoke test, and
+OpenFF integration test pass. There are no compiler caches, scheduled builds,
+custom images, or upstream update bots. Build logs include actual compiler invocations, and each wheel records
 the source URL/hash, compiler versions, native build environment and CI commit.
 
 Manual dispatch builds without publishing. A push of `v26.0.0` publishes
@@ -122,3 +122,28 @@ library-path overrides cleared. It runs Antechamber AM1-BCC on methane and
 also verifies the exact wheel tag, platlib metadata, contents, and executable
 permissions. ELF/GLIBC and Mach-O audits catch dependency and architecture
 errors, but do not prove every instruction or OS API is baseline-compatible.
+
+### OpenFF integration test
+
+Each CI matrix job also creates a fresh micromamba environment on the native
+runner (outside manylinux Docker on Linux) using
+`tests/integration/environment.yml`. It installs only the built wheel with
+pip, without fetching dependencies from PyPI. `openff-toolkit-base` supplies
+RDKit and the Toolkit without conda-forge AmberTools. The test checks package
+ownership and PATH resolution for the six CLI launchers, then exercises
+OpenFF's explicit AmberTools wrapper for AM1-BCC charges (ethanol and
+methylammonium) and AM1-Wiberg fractional bond orders (benzene). Raw charge
+sums are checked without normalization; the remaining numerical bounds are
+broad sanity checks, not reference-result comparisons. The original methane
+and parmchk2 test is retained. CI uploads the integration log even on failure,
+and only uploads wheels after this test passes.
+
+To run the same test on a local native machine with micromamba (from fish,
+assuming exactly one matching wheel in `wheelhouse/`):
+
+```fish
+micromamba create -y -f tests/integration/environment.yml
+set wheel (path resolve wheelhouse/omsf_ambertools-26.0.0-py3-none-*.whl)
+micromamba run -n openff-test python -I -m pip install --no-index --no-deps "$wheel"
+micromamba run -n openff-test env -u AMBERHOME -u PYTHONPATH -u LD_LIBRARY_PATH -u LD_PRELOAD -u DYLD_LIBRARY_PATH -u DYLD_FALLBACK_LIBRARY_PATH -u DYLD_INSERT_LIBRARIES python -I -u tests/integration/openff_smoke.py
+```

@@ -66,6 +66,28 @@ jobs:
           mkdir -p logs wheelhouse
           sh "$BUILD_SCRIPT" 2>&1 | tee "logs/$TARGET.log"
           test -f "wheelhouse/omsf_ambertools-26.0.0-py3-none-$WHEEL_PLATFORM.whl"
+      - name: Create OpenFF integration environment
+        uses: mamba-org/setup-micromamba@v3
+        with:
+          environment-file: tests/integration/environment.yml
+          init-shell: none
+          cache-downloads: false
+          cache-environment: false
+          post-cleanup: all
+      - name: Test installed wheel through OpenFF
+        shell: micromamba-shell {0}
+        env:
+          TARGET: ${{ matrix.target }}
+          WHEEL_PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          unset PYTHONPATH AMBERHOME LD_LIBRARY_PATH LD_PRELOAD
+          unset DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH DYLD_INSERT_LIBRARIES
+          {
+            python -I -m pip install --disable-pip-version-check --no-index --no-deps \
+              "wheelhouse/omsf_ambertools-26.0.0-py3-none-$WHEEL_PLATFORM.whl"
+            python -I -u tests/integration/openff_smoke.py
+          } 2>&1 | tee "logs/openff-$TARGET.log"
       - name: Upload build log (including failures)
         if: always()
         uses: actions/upload-artifact@v5
