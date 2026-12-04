@@ -31,13 +31,20 @@ done
 curl --fail --location --retry 5 --output "$SOURCE_ARCHIVE" "$SOURCE_URL"
 printf '%s  %s\n' "$SOURCE_SHA256" "$SOURCE_ARCHIVE" | shasum -a 256 -c -
 tar -xjf "$SOURCE_ARCHIVE" -C "$WORK_ROOT/source"
-SOURCE_ROOT=$(find "$WORK_ROOT/source" -maxdepth 3 -type f -name CMakeLists.txt | sort | head -n 1)
-[ -n "$SOURCE_ROOT" ] || { echo 'AmberTools source root not found' >&2; exit 1; }
-SOURCE_ROOT=$(dirname "$SOURCE_ROOT")
+# Match the verified source layout used by the Linux build.
+SOURCE_ROOT=$WORK_ROOT/source/ambertools26_src
+if [ ! -f "$SOURCE_ROOT/CMakeLists.txt" ] ||
+   [ ! -f "$SOURCE_ROOT/cmake/AmberBuildSystemInit.cmake" ] ||
+   [ ! -d "$SOURCE_ROOT/AmberTools/src/antechamber" ]; then
+    echo "Could not locate the AmberTools CMake source root: $SOURCE_ROOT" >&2
+    exit 1
+fi
+printf 'AmberTools source root: %s\n' "$SOURCE_ROOT"
 LINK_FLAGS="-mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET -static-libgcc -static-libstdc++ -static-libgfortran"
 # Match the known Linux options where applicable; Darwin-specific flags differ.
 cmake -S "$SOURCE_ROOT" -B "$BUILD_DIR" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_SKIP_RPATH=TRUE \
     -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
     -DCMAKE_C_COMPILER="$CC" -DCMAKE_CXX_COMPILER="$CXX" -DCMAKE_Fortran_COMPILER="$FC" \
     -DCMAKE_OSX_ARCHITECTURES=arm64 \

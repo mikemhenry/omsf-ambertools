@@ -52,9 +52,13 @@ else
 fi
 
 tar -xjf "$SOURCE_ARCHIVE" -C "$SOURCE_EXTRACT"
-SOURCE_ROOT=$(find "$SOURCE_EXTRACT" -maxdepth 3 -type f -name CMakeLists.txt -printf '%h\n' | sort | head -n 1)
-if [ -z "$SOURCE_ROOT" ] || [ ! -f "$SOURCE_ROOT/CMakeLists.txt" ]; then
-    echo "Could not locate the AmberTools CMake source root" >&2
+# The SHA-256-pinned AmberTools 26 archive has this top-level directory.
+# Do not select an arbitrary nested CMake project based on locale sort order.
+SOURCE_ROOT=$SOURCE_EXTRACT/ambertools26_src
+if [ ! -f "$SOURCE_ROOT/CMakeLists.txt" ] ||
+   [ ! -f "$SOURCE_ROOT/cmake/AmberBuildSystemInit.cmake" ] ||
+   [ ! -d "$SOURCE_ROOT/AmberTools/src/antechamber" ]; then
+    echo "Could not locate the AmberTools CMake source root: $SOURCE_ROOT" >&2
     exit 1
 fi
 printf 'AmberTools source root: %s\n' "$SOURCE_ROOT"
@@ -72,6 +76,7 @@ fi
 
 cmake -S "$SOURCE_ROOT" -B "$BUILD_DIR" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_SKIP_RPATH=TRUE \
     -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
     -DCMAKE_C_COMPILER=gcc \
     -DCMAKE_CXX_COMPILER=g++ \
