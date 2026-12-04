@@ -32,7 +32,8 @@ parmchk2 = "ambertools._launcher:parmchk2"
 
 
 [tool.setuptools]
-package-dir = {"" = "src"}
+# The build commands live outside the src-layout import packages.
+package-dir = {"" = "src", "scripts" = "scripts"}
 include-package-data = false
 
 [tool.setuptools.packages.find]

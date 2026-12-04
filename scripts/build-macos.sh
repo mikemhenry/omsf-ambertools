@@ -42,12 +42,14 @@ fi
 printf 'AmberTools source root: %s\n' "$SOURCE_ROOT"
 LINK_FLAGS="-mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET -static-libgcc -static-libstdc++ -static-libgfortran"
 # Match the known Linux options where applicable; Darwin-specific flags differ.
+# Amber 26 TargetArch.cmake rejects explicit arm64 in its legacy Apple
+# architecture list. This is a native arm64 build: let the compiler probe
+# select the architecture and let audit_payload.py verify the Mach-O output.
 cmake -S "$SOURCE_ROOT" -B "$BUILD_DIR" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_SKIP_RPATH=TRUE \
     -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
     -DCMAKE_C_COMPILER="$CC" -DCMAKE_CXX_COMPILER="$CXX" -DCMAKE_Fortran_COMPILER="$FC" \
-    -DCMAKE_OSX_ARCHITECTURES=arm64 \
     -DCMAKE_OSX_SYSROOT="$SDK" \
     -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOSX_DEPLOYMENT_TARGET" \
     -DCMAKE_EXE_LINKER_FLAGS="$LINK_FLAGS" \
