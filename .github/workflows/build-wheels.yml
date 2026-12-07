@@ -79,7 +79,7 @@ jobs:
     name: Publish to TestPyPI
     needs: build
     # Manual builds never publish; release tags publish only to TestPyPI.
-    if: github.event_name == 'push' && github.ref == 'refs/tags/v26.0.0'
+    if: github.event_name == 'push' && github.ref == 'refs/tags/v26.0.0.post1'
     runs-on: ubuntu-24.04
     environment:
       name: pypi
