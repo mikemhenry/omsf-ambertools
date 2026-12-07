@@ -6,6 +6,7 @@ on:
     tags:
       - 'v26.0.0'
       - 'v26.0.0.post1'
+      - 'v26.0.0.post2'
 
 permissions:
   contents: read
