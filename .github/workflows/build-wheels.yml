@@ -5,6 +5,7 @@ on:
   push:
     tags:
       - 'v26.0.0'
+      - 'v26.0.0.post1'
 
 permissions:
   contents: read
