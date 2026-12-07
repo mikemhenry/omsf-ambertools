@@ -81,7 +81,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/tags/v26.0.0'
     runs-on: ubuntu-24.04
     environment:
-      name: testpypi
+      name: pypi
       url: https://test.pypi.org/project/omsf-ambertools/
     permissions:
       contents: read
@@ -104,5 +104,4 @@ jobs:
       - name: Trusted Publishing with TestPyPI attestations
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
-          repository-url: https://test.pypi.org/legacy/
           attestations: true
