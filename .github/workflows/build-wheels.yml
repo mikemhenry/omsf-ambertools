@@ -28,10 +28,10 @@ jobs:
             runner: macos-15
             platform: macosx_15_0_arm64
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6.1.0
         with:
           persist-credentials: false
-      - uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
+      - uses: prefix-dev/setup-pixi@v0.11.3
         with:
           pixi-version: v0.78.0
           manifest-path: pyproject.toml
@@ -60,14 +60,14 @@ jobs:
           pixi run --locked -e openff test 2>&1 | tee "logs/openff-$TARGET.log"
       - name: Upload build log (including failures)
         if: always()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v5.0.0
         with:
           name: log-${{ matrix.target }}
           path: logs/
           if-no-files-found: ignore
           overwrite: true
       - name: Upload validated wheel
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v5.0.0
         with:
           name: wheel-${{ matrix.target }}
           path: wheelhouse/omsf_ambertools-26.0.0-py3-none-${{ matrix.platform }}.whl
@@ -87,7 +87,7 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/download-artifact@v6
+      - uses: actions/download-artifact@v6.0.0
         with:
           pattern: wheel-*
           path: dist/
@@ -102,6 +102,6 @@ jobs:
           done
           sha256sum dist/*.whl
       - name: Trusted Publishing with TestPyPI attestations
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@v1.14.3
         with:
           attestations: true
